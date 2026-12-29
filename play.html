@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>潮和魔法學院｜小組平板作答端</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="tablet-body">
+  <header class="tablet-header" id="tablet-header">
+    <div class="tablet-brand">
+      <div id="tablet-crest-slot"></div>
+      <div>
+        <div class="tablet-brand-title" id="tablet-brand-title">潮和魔法學院・平板作答</div>
+        <div class="tablet-brand-sub" id="tablet-brand-sub">請選擇你們的組別與派系</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;">
+      <span class="conn-dot local" id="tablet-conn-dot">● 連線中</span>
+      <button type="button" class="nav-btn" id="btn-switch-guild" style="display:none;">換組</button>
+    </div>
+  </header>
+
+  <main class="tablet-main" id="tablet-main">
+    <!-- 動態由 js/play.js 渲染 -->
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="js/guilds.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/play.js"></script>
+</body>
+</html>
