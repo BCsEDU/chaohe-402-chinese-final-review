@@ -14,7 +14,7 @@
   }
 
   const { UNITS, TYPE_META, QUESTIONS } = DATA;
-  const { GUILDS, getGuildById, renderGuildCrest } = GUILD_LIB;
+  const { GUILDS, getGuildById, renderGuildCrest, getSlotPositionLabel, renderSeatMiniMap } = GUILD_LIB;
 
   const STORAGE_KEY = "chaohe_magic_arena_host_v1";
   const TIMER_DURATIONS = [30, 60, 90];
@@ -58,11 +58,14 @@
     soundEnabled: true,
     drawerOpen: false,
     rankOpen: false,
+    seatGuideOpen: false,
     rankTab: "bars", // "bars" | "podium"
     simEnabled: false,
     doneIds: {},
     guilds: makeInitialGuildStats(),
-    // 每一題的各組作答與老師審核狀態：{ [qId]: { [guildId]: { choice, submittedAt, answerOrder, raised, raisedAt, raiseOrder, verdict, awardedPoints, manualOverride } } }
+    slotBags: {},
+    lastDrawnSlot: {},
+    // 每一題的各組作答與老師審核狀態：{ [qId]: { [guildId]: { choice, submittedAt, answerOrder, raised, raisedAt, raiseOrder, verdict, awardedPoints, manualOverride, assignedSlot } } }
     rounds: {},
     timerDurIdx: 0,
     timerLeft: 30,
@@ -97,6 +100,8 @@
         });
       }
       if (p.rounds && typeof p.rounds === "object") state.rounds = p.rounds;
+      if (p.slotBags && typeof p.slotBags === "object") state.slotBags = p.slotBags;
+      if (p.lastDrawnSlot && typeof p.lastDrawnSlot === "object") state.lastDrawnSlot = p.lastDrawnSlot;
       if (typeof p.fontScale === "number" && p.fontScale >= 0.8 && p.fontScale <= 1.5) {
         state.fontScale = p.fontScale;
       }
@@ -116,6 +121,8 @@
           doneIds: state.doneIds,
           guilds: state.guilds,
           rounds: state.rounds,
+          slotBags: state.slotBags,
+          lastDrawnSlot: state.lastDrawnSlot,
           fontScale: state.fontScale,
           soundEnabled: state.soundEnabled,
         })
@@ -185,8 +192,41 @@
     return QUESTIONS[state.currentIndex];
   }
 
+  function shuffleArray(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  // 公平防連抽袋子抽籤（依各組 slotPool）
+  function drawSlotForGuild(guildId) {
+    const g = getGuildById(guildId);
+    const pool = Array.isArray(g.slotPool) && g.slotPool.length ? g.slotPool : ["A", "B", "C", "D"];
+    let bag = Array.isArray(state.slotBags[guildId]) ? state.slotBags[guildId].filter((s) => pool.includes(s)) : [];
+    if (bag.length === 0) {
+      bag = shuffleArray(pool);
+      const last = state.lastDrawnSlot[guildId];
+      if (bag.length > 1 && bag[0] === last) {
+        const swapIdx = 1 + Math.floor(Math.random() * (bag.length - 1));
+        const tmp = bag[0];
+        bag[0] = bag[swapIdx];
+        bag[swapIdx] = tmp;
+      }
+    }
+    const picked = bag.shift();
+    state.slotBags[guildId] = bag;
+    state.lastDrawnSlot[guildId] = picked;
+    return picked;
+  }
+
   function ensureRound(qId) {
     if (!state.rounds[qId]) state.rounds[qId] = {};
+    let changed = false;
     GUILDS.forEach((g) => {
       if (!state.rounds[qId][g.id]) {
         state.rounds[qId][g.id] = {
@@ -200,10 +240,29 @@
           awardedPoints: 0,
           prevStreakBeforeAward: null,
           countedPass: false,
+          assignedSlot: drawSlotForGuild(g.id),
         };
+        changed = true;
+      } else if (!state.rounds[qId][g.id].assignedSlot || !g.slotPool.includes(state.rounds[qId][g.id].assignedSlot)) {
+        state.rounds[qId][g.id].assignedSlot = drawSlotForGuild(g.id);
+        changed = true;
       }
     });
+    if (changed) saveState();
     return state.rounds[qId];
+  }
+
+  function rerollAssignedSlots() {
+    const q = getCurrentQuestion();
+    const round = ensureRound(q.id);
+    GUILDS.forEach((g) => {
+      round[g.id].assignedSlot = drawSlotForGuild(g.id);
+    });
+    SFX.play("lock");
+    saveState();
+    renderGuildHUD();
+    broadcastState();
+    showToast("🎲 已重新隨機指定本題各組主答（A/B/C/D）！");
   }
 
   // 對學生端防洩題的題目摘要（未揭曉絕不附帶 answer 或 explanation）
@@ -287,6 +346,7 @@
         raiseOrder: r.raiseOrder,
         verdict: r.verdict,
         awardedPoints: r.awardedPoints,
+        assignedSlot: r.assignedSlot,
       };
     });
 
@@ -999,14 +1059,14 @@
     if (isMc) {
       const lockedCnt = GUILDS.filter((g) => round[g.id].choice !== null).length;
       modeLabel.textContent = state.revealed
-        ? "⚡ 選擇題已結算｜點擊卡片可手動調整通過／未通過"
-        : "⚡ 平板選擇題搶答中｜各組送出後僅顯示已施法，揭曉後自動結算加分";
-      progLabel.textContent = `已施法 ${lockedCnt} / ${GUILDS.length} 組`;
+        ? "⚡ 已結算｜點卡片可手動調整"
+        : "⚡ 平板搶答中｜確認送出後顯示已施法";
+      progLabel.textContent = `已施法 ${lockedCnt}/7`;
     } else {
       const doneCnt = GUILDS.filter((g) => round[g.id].verdict === "pass" || round[g.id].verdict === "perfect").length;
       const raisedCnt = GUILDS.filter((g) => round[g.id].raised && round[g.id].verdict === "pending").length;
-      modeLabel.textContent = `📜 手寫題老師審核｜點擊各組卡片循環切換「✅ 通過(+100) / 🌟 完美(+150) / 未通過」`;
-      progLabel.textContent = raisedCnt > 0 ? `✋ 舉手待看 ${raisedCnt} 組｜已通過 ${doneCnt}/7` : `已通過 ${doneCnt} / ${GUILDS.length} 組`;
+      modeLabel.textContent = `📜 手寫審核｜點卡片切換：通過 / 完美 / 未通過`;
+      progLabel.textContent = raisedCnt > 0 ? `✋ 待看 ${raisedCnt}｜通過 ${doneCnt}/7` : `通過 ${doneCnt}/7`;
     }
 
     strip.innerHTML = GUILDS.map((g) => {
@@ -1019,7 +1079,7 @@
 
       if (e.verdict === "pass") {
         cls = "is-pass";
-        tagText = isMc && e.choice !== null ? `選${labels[e.choice]} ✅通過` : "✅ 通過";
+        tagText = isMc && e.choice !== null ? `${labels[e.choice]} ✅` : "✅ 通過";
         tagCls = "pass";
         deltaHtml = `<span class="delta-badge">+${e.awardedPoints}</span>`;
       } else if (e.verdict === "perfect") {
@@ -1029,7 +1089,7 @@
         deltaHtml = `<span class="delta-badge">+${e.awardedPoints}</span>`;
       } else if (e.verdict === "wrong") {
         cls = "is-wrong";
-        tagText = isMc && e.choice !== null ? `選${labels[e.choice]} ✕` : "未通過";
+        tagText = isMc && e.choice !== null ? `${labels[e.choice]} ✕` : "未通過";
         tagCls = "wrong";
         deltaHtml = `<span class="delta-badge zero">+0</span>`;
       } else if (isMc) {
@@ -1049,6 +1109,10 @@
       }
 
       const streakHtml = gs.streak >= 2 ? `<span class="streak-chip">🔥x${gs.streak}</span>` : "";
+      const slotPos = getSlotPositionLabel(g.id, e.assignedSlot);
+      const slotBadgeHtml = e.assignedSlot
+        ? `<span class="slot-pill" title="${escapeHtml(g.groupLabel)} 本題主答：${escapeHtml(e.assignedSlot)}（${escapeHtml(slotPos)}）">主答 ${escapeHtml(e.assignedSlot)}</span>`
+        : "";
 
       return `
         <button type="button" class="guild-tile ${cls}" style="${guildStyleVars(g)}" data-guild-audit="${g.id}" title="點擊認證或調整 ${escapeHtml(g.groupLabel)}">
@@ -1057,7 +1121,10 @@
             ${renderGuildCrest(g.id, 30)}
             <div class="guild-tile-info">
               <div class="guild-tile-name">${escapeHtml(g.groupLabel)}・${escapeHtml(g.shortName)}</div>
-              <div class="guild-tile-score">${gs.score} 魔力</div>
+              <div class="guild-tile-score-row">
+                <span class="guild-tile-score">${gs.score}</span>
+                ${slotBadgeHtml}
+              </div>
             </div>
           </div>
           <div class="guild-tile-bottom">
@@ -1321,6 +1388,54 @@
     document.getElementById("rank-overlay").hidden = true;
   }
 
+  function renderSeatGuideModal() {
+    const panel = document.getElementById("seat-guide-panel");
+    if (!panel) return;
+    panel.innerHTML = `
+      <div class="rank-head">
+        <div>
+          <div class="rank-title">🪑 班級七組座位代號說明</div>
+          <div style="font-size:14px;color:var(--text-light-muted);">每換一題系統會為各組隨機指定一位主答（A / B / C / D），請先討論再由主答執筆或按送出！</div>
+        </div>
+        <button type="button" class="cta-ghost" id="btn-close-seat-guide">✕ 關閉</button>
+      </div>
+      <div class="seat-guide-grid">
+        <div class="seat-guide-card">
+          <div class="seat-guide-title">第 1～6 組（四宮格 2×2）</div>
+          <div class="seat-guide-desc">左上 A・右上 B・左下 C・右下 D</div>
+          <div class="seat-guide-demo">${renderSeatMiniMap("g1", "A", false)}</div>
+          <div class="seat-guide-groups">
+            ${GUILDS.filter((g) => g.layout === "grid2x2")
+              .map((g) => `<span class="seat-group-tag" style="${guildStyleVars(g)}">${escapeHtml(g.groupLabel)}・${escapeHtml(g.shortName)}</span>`)
+              .join("")}
+          </div>
+        </div>
+        <div class="seat-guide-card">
+          <div class="seat-guide-title">第 7 組（橫排 1×4）</div>
+          <div class="seat-guide-desc">由左至右依序為 A・B・C・D</div>
+          <div class="seat-guide-demo">${renderSeatMiniMap("g7", "A", false)}</div>
+          <div class="seat-guide-groups">
+            ${GUILDS.filter((g) => g.layout === "row1x4")
+              .map((g) => `<span class="seat-group-tag" style="${guildStyleVars(g)}">${escapeHtml(g.groupLabel)}・${escapeHtml(g.shortName)}</span>`)
+              .join("")}
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById("btn-close-seat-guide").addEventListener("click", closeSeatGuideModal);
+  }
+
+  function openSeatGuideModal() {
+    state.seatGuideOpen = true;
+    renderSeatGuideModal();
+    document.getElementById("seat-guide-overlay").hidden = false;
+  }
+
+  function closeSeatGuideModal() {
+    state.seatGuideOpen = false;
+    document.getElementById("seat-guide-overlay").hidden = true;
+  }
+
   // ================= 切換頁面與動作 =================
   function resetQuestionUI() {
     state.revealed = false;
@@ -1408,6 +1523,8 @@
   function resetAllScores() {
     state.doneIds = {};
     state.rounds = {};
+    state.slotBags = {};
+    state.lastDrawnSlot = {};
     state.guilds = makeInitialGuildStats();
     state.doublePoints = false;
     saveState();
@@ -1495,6 +1612,12 @@
   function bindEvents() {
     document.getElementById("btn-start-all").addEventListener("click", () => goToSlide(0));
     document.getElementById("btn-open-rank").addEventListener("click", () => openRankModal("bars"));
+    document.getElementById("btn-open-seat-guide").addEventListener("click", openSeatGuideModal);
+    document.getElementById("btn-hud-seat-guide").addEventListener("click", openSeatGuideModal);
+    document.getElementById("btn-reroll-slots").addEventListener("click", rerollAssignedSlots);
+    document.getElementById("seat-guide-overlay").addEventListener("click", (e) => {
+      if (e.target.id === "seat-guide-overlay") closeSeatGuideModal();
+    });
     document.getElementById("btn-open-sim-tablet").addEventListener("click", () => {
       window.open(`play.html?room=${encodeURIComponent(state.roomCode)}`, "_blank", "noopener");
     });
@@ -1575,7 +1698,8 @@
       const isBtn = tag === "button";
 
       if (e.key === "Escape") {
-        if (state.rankOpen) closeRankModal();
+        if (state.seatGuideOpen) closeSeatGuideModal();
+        else if (state.rankOpen) closeRankModal();
         else if (state.drawerOpen) closeDrawer();
         else if (state.view === "slide") goLobby();
         return;

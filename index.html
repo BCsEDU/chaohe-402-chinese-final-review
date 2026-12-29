@@ -79,6 +79,9 @@
               <button type="button" class="cta-ghost" id="btn-open-rank">
                 🏆 查看學院盃排行
               </button>
+              <button type="button" class="cta-ghost" id="btn-open-seat-guide">
+                🪑 座位編號說明
+              </button>
               <button type="button" class="cta-ghost" id="btn-open-sim-tablet">
                 🧪 單機開啟平板測試
               </button>
@@ -134,6 +137,8 @@
           <span id="hud-mode-label">📜 手寫挑戰｜點擊各組卡片「✅ 通過」認證加分</span>
           <div class="hud-head-actions">
             <span id="hud-progress-label">已確認 0 / 7 組</span>
+            <button type="button" class="hud-mini-btn" id="btn-reroll-slots" title="重新隨機指定本題各組 A/B/C/D 主答">🎲 重抽主答</button>
+            <button type="button" class="hud-mini-btn" id="btn-hud-seat-guide" title="查看 A/B/C/D 座位對照圖">🪑 座位圖</button>
             <button type="button" class="hud-mini-btn" id="btn-approve-all">🌟 全體通過</button>
             <button type="button" class="hud-mini-btn" id="btn-hud-sim">🤖 模擬：關</button>
           </div>
@@ -164,6 +169,11 @@
   <!-- 學院盃排行榜／頒獎台 Overlay -->
   <div class="modal-overlay" id="rank-overlay" hidden>
     <div class="rank-panel" id="rank-panel"></div>
+  </div>
+
+  <!-- 座位編號對照圖 Overlay -->
+  <div class="modal-overlay" id="seat-guide-overlay" hidden>
+    <div class="rank-panel seat-guide-panel" id="seat-guide-panel"></div>
   </div>
 
   <!-- 側邊目錄抽屜 -->

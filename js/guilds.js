@@ -17,6 +17,8 @@
       glow: "rgba(224, 72, 54, 0.42)",
       bgSoft: "rgba(224, 72, 54, 0.16)",
       motto: "燃燒熱情・詞句生輝",
+      layout: "grid2x2",
+      slotPool: ["A", "B", "C", "D"],
     },
     {
       id: "g2",
@@ -31,6 +33,8 @@
       glow: "rgba(36, 136, 232, 0.42)",
       bgSoft: "rgba(36, 136, 232, 0.16)",
       motto: "海納百川・行雲流水",
+      layout: "grid2x2",
+      slotPool: ["A", "C", "D"],
     },
     {
       id: "g3",
@@ -45,6 +49,8 @@
       glow: "rgba(31, 168, 102, 0.42)",
       bgSoft: "rgba(31, 168, 102, 0.16)",
       motto: "紮根詞彙・枝葉繁茂",
+      layout: "grid2x2",
+      slotPool: ["A", "B", "C", "D"],
     },
     {
       id: "g4",
@@ -59,6 +65,8 @@
       glow: "rgba(232, 163, 23, 0.45)",
       bgSoft: "rgba(232, 163, 23, 0.17)",
       motto: "疾如閃電・銳不可當",
+      layout: "grid2x2",
+      slotPool: ["A", "B", "C", "D"],
     },
     {
       id: "g5",
@@ -73,6 +81,8 @@
       glow: "rgba(140, 82, 255, 0.45)",
       bgSoft: "rgba(140, 82, 255, 0.17)",
       motto: "博學多聞・星輝引路",
+      layout: "grid2x2",
+      slotPool: ["A", "B", "C", "D"],
     },
     {
       id: "g6",
@@ -87,6 +97,8 @@
       glow: "rgba(18, 181, 201, 0.42)",
       bgSoft: "rgba(18, 181, 201, 0.16)",
       motto: "冷靜明辨・團隊同行",
+      layout: "grid2x2",
+      slotPool: ["A", "B", "C", "D"],
     },
     {
       id: "g7",
@@ -101,11 +113,35 @@
       glow: "rgba(226, 84, 156, 0.42)",
       bgSoft: "rgba(226, 84, 156, 0.16)",
       motto: "純淨真誠・光芒萬丈",
+      layout: "row1x4",
+      slotPool: ["A", "B", "C", "D"],
     },
   ];
 
   function getGuildById(id) {
     return GUILDS.find((g) => g.id === id) || GUILDS[0];
+  }
+
+  function getSlotPositionLabel(guildId, slot) {
+    const g = getGuildById(guildId);
+    if (g.layout === "row1x4") {
+      return { A: "最左", B: "中左", C: "中右", D: "最右" }[slot] || "";
+    }
+    return { A: "左上", B: "右上", C: "左下", D: "右下" }[slot] || "";
+  }
+
+  function renderSeatMiniMap(guildId, activeSlot, compact = false) {
+    const g = getGuildById(guildId);
+    const slots = ["A", "B", "C", "D"];
+    const layoutCls = g.layout === "row1x4" ? "row1x4" : "grid2x2";
+    const sizeCls = compact ? "compact" : "";
+    return `
+      <div class="seat-mini ${layoutCls} ${sizeCls}" role="img" aria-label="${g.groupLabel}座位圖，主答位置 ${activeSlot || "未指定"}">
+        ${slots
+          .map((s) => `<span class="seat-cell ${s === activeSlot ? "active" : ""}">${s}</span>`)
+          .join("")}
+      </div>
+    `;
   }
 
   function getGuildEmblemPath(id) {
@@ -305,10 +341,12 @@
     GUILDS,
     getGuildById,
     renderGuildCrest,
+    getSlotPositionLabel,
+    renderSeatMiniMap,
   };
   global.MagicSFX = MagicSFX;
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { GUILDS, getGuildById, renderGuildCrest };
+    module.exports = { GUILDS, getGuildById, renderGuildCrest, getSlotPositionLabel, renderSeatMiniMap };
   }
 })(typeof window !== "undefined" ? window : globalThis);

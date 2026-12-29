@@ -13,7 +13,7 @@
     throw new Error("缺少必要模組（guilds.js / sync.js）");
   }
 
-  const { GUILDS, getGuildById, renderGuildCrest } = GUILD_LIB;
+  const { GUILDS, getGuildById, renderGuildCrest, getSlotPositionLabel, renderSeatMiniMap } = GUILD_LIB;
   const STORAGE_KEY = "chaohe_magic_arena_tablet_v1";
 
   const params = new URLSearchParams(window.location.search);
@@ -27,7 +27,8 @@
     roomCode: urlRoom || "402M",
     guildId: null,
     hostState: null, // 最新收到的 STATE_SYNC payload
-    localChoice: null, // { questionId, choiceIndex }
+    draftChoice: null, // { questionId, choiceIndex } — 預選尚未送出
+    localChoice: null, // { questionId, choiceIndex } — 已確認送出鎖定
     localRaised: null, // { questionId, raised }
     lastCheerAt: 0,
     lastVerdictSig: "",
@@ -140,6 +141,7 @@
     const curQId = state.hostState && state.hostState.question ? state.hostState.question.id : null;
 
     if (prevQId !== curQId) {
+      state.draftChoice = null;
       state.localChoice = null;
       state.localRaised = null;
       state.lastVerdictSig = "";
@@ -174,8 +176,17 @@
     render();
   }
 
+  function selectDraftChoice(questionId, choiceIndex) {
+    if (!state.guildId) return;
+    if (state.localChoice && state.localChoice.questionId === questionId) return;
+    state.draftChoice = { questionId, choiceIndex };
+    SFX.play("tick");
+    render();
+  }
+
   function submitMcChoice(questionId, choiceIndex) {
     if (!state.guildId || !sync) return;
+    state.draftChoice = null;
     state.localChoice = { questionId, choiceIndex };
     SFX.play("lock");
     sync.send(EVENTS.GUILD_ANSWER, {
@@ -184,6 +195,7 @@
       choiceIndex,
       submittedAt: Date.now(),
     });
+    showToast("⚡ 已確認送出答案！");
     render();
   }
 
@@ -321,7 +333,22 @@
       raised: false,
       verdict: "pending",
       awardedPoints: 0,
+      assignedSlot: null,
     };
+
+    const assignedSlot = roundEntry.assignedSlot || "";
+    const slotPosLabel = assignedSlot ? getSlotPositionLabel(g.id, assignedSlot) : "";
+    const turnBannerHtml = assignedSlot
+      ? `
+        <div class="tablet-turn-banner" style="${guildStyleVars(g)}">
+          <div class="turn-text">
+            <div class="turn-eyebrow">🧙 本題指定主答</div>
+            <div class="turn-main">請位置 <span class="turn-slot-badge">${escapeHtml(assignedSlot)}</span>（${escapeHtml(slotPosLabel)}）${q.isMc ? "討論後點擊送出！" : "執筆書寫作答！"}</div>
+          </div>
+          ${renderSeatMiniMap(g.id, assignedSlot, true)}
+        </div>
+      `
+      : "";
 
     let verdictBanner = "";
     if (roundEntry.verdict === "pass") {
@@ -344,6 +371,10 @@
           ? roundEntry.choice
           : null;
       const isLocked = myChoice !== null || roundEntry.hasAnswered;
+      const draftIdx =
+        !isLocked && !hs.revealed && state.draftChoice && state.draftChoice.questionId === q.id
+          ? state.draftChoice.choiceIndex
+          : null;
 
       const passageHtml =
         Array.isArray(q.passage) && q.passage.length
@@ -360,8 +391,10 @@
               if (hs.revealed && typeof q.answer === "number") {
                 if (idx === q.answer) cls = "result-correct";
                 else if (idx === myChoice && idx !== q.answer) cls = "result-wrong";
-              } else if (idx === myChoice) {
+              } else if (isLocked && idx === myChoice) {
                 cls = "chosen";
+              } else if (idx === draftIdx) {
+                cls = "draft-selected";
               }
               return `
                 <button type="button" class="tablet-mc-btn ${cls}" style="${guildStyleVars(g)}" data-mc-pick="${idx}" ${isLocked || hs.revealed ? "disabled" : ""}>
@@ -373,8 +406,12 @@
             .join("")}
         </div>
         ${
-          !hs.revealed && isLocked
-            ? `<div style="text-align:center;font-size:18px;font-weight:900;color:#1d4b75;">⚡ 已鎖定答案，抬頭看大螢幕等待揭曉！</div>`
+          !hs.revealed && !isLocked
+            ? `<button type="button" class="mc-confirm-btn ${draftIdx !== null ? "ready" : ""}" id="btn-confirm-mc" ${draftIdx === null ? "disabled" : ""}>
+                ${draftIdx !== null ? `✨ 確認送出【${labels[draftIdx]}】` : "請先點選 ①～④ 選項（可修改，確認後才送出）"}
+              </button>`
+            : !hs.revealed && isLocked
+            ? `<div class="locked-notice">⚡ 已確認送出答案，抬頭看大螢幕等待揭曉！</div>`
             : ""
         }
       `;
@@ -384,11 +421,14 @@
           ? state.localRaised.raised
           : roundEntry.raised) && roundEntry.verdict === "pending";
       const isVerified = roundEntry.verdict === "pass" || roundEntry.verdict === "perfect";
+      const writeHint = assignedSlot
+        ? `請【${assignedSlot}】（${slotPosLabel}）同學執筆，組員一起檢查後再舉手！`
+        : "";
 
       bodyContent = `
         <div style="text-align:center;">
           <div style="font-size:20px;font-weight:900;color:#1d4b75;margin-bottom:6px;">📜 紙上／白板手寫挑戰</div>
-          <div style="font-size:16px;font-weight:700;color:var(--scroll-muted);line-height:1.5;">${escapeHtml(q.promptHint || q.instruction)}</div>
+          <div style="font-size:16px;font-weight:700;color:var(--scroll-muted);line-height:1.5;">${escapeHtml(q.promptHint || q.instruction)}${writeHint ? `<br><span style="color:#855200;font-weight:900;">${escapeHtml(writeHint)}</span>` : ""}</div>
         </div>
         ${
           isVerified
@@ -408,6 +448,7 @@
           <span class="q-mode-chip">${escapeHtml(q.unitLabel)}・${escapeHtml(q.typeLabel)}${q.subTag ? `・${escapeHtml(q.subTag)}` : ""}</span>
           <span style="font-size:14px;font-weight:900;color:#855200;">⏳ ${hs.timerLeft ?? 30}s</span>
         </div>
+        ${turnBannerHtml}
         ${verdictBanner}
         ${bodyContent}
       </div>
@@ -416,9 +457,18 @@
 
     main.querySelectorAll("[data-mc-pick]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        submitMcChoice(q.id, Number(btn.getAttribute("data-mc-pick")));
+        selectDraftChoice(q.id, Number(btn.getAttribute("data-mc-pick")));
       });
     });
+
+    const confirmBtn = document.getElementById("btn-confirm-mc");
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", () => {
+        if (state.draftChoice && state.draftChoice.questionId === q.id) {
+          submitMcChoice(q.id, state.draftChoice.choiceIndex);
+        }
+      });
+    }
 
     const handBtn = document.getElementById("btn-hand-raise");
     if (handBtn) {
@@ -436,6 +486,9 @@
 
   document.getElementById("btn-switch-guild").addEventListener("click", () => {
     state.guildId = null;
+    state.draftChoice = null;
+    state.localChoice = null;
+    state.localRaised = null;
     saveTabletPref();
     updateHeader();
     render();
